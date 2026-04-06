@@ -1,0 +1,853 @@
+Codes used to fit and analyse lab data
+
+#1.To view single file
+
+import numpy as np
+import matplotlib.pyplot as plt
+filename = "filename.mca"
+
+counts = []
+
+with open(filename, "r", errors="ignore") as f:
+    for line in f:
+        line = line.strip()
+        if not line:
+            continue
+        # numbers mattum edukkum
+        try:
+            counts.append(float(line))
+        except ValueError:
+            continue
+
+counts = np.array(counts)
+# Channel numbers auto-generate
+channels = np.arange(len(counts))
+# Plot
+plt.figure()
+plt.plot(channels, counts)
+plt.xlabel("Channel")
+plt.ylabel("Counts")
+plt.title("Raw Spectrum (Unknown Sample)")
+plt.grid(True)
+plt.show()
+
+#2.To view multiple file and save it as a pdf
+
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_pdf import PdfPages
+file_list = [
+    "XrayGun_30kV_50microA_inc_10degree.mca",
+    "XrayGun_30kV_50microA_inc_15degree.mca",
+    "XrayGun_30kV_50microA_inc_20degree.mca",
+    "XrayGun_30kV_50microA_inc_25degree.mca",
+    "XrayGun_30kV_50microA_inc_30degree.mca",
+    "XrayGun_30kV_50microA_inc_35degree.mca",
+    "XrayGun_30kV_50microA_inc_40degree.mca",
+    "XrayGun_30kV_50microA_inc_45degree.mca",
+    "XrayGun_30kV_50microA_inc_50degree.mca",
+    "XrayGun_30kV_50microA_inc_55degree.mca",
+    "XrayGun_30kV_50microA_inc_60degree.mca",
+    "XrayGun_30kV_50microA_inc_65degree.mca",
+    "XrayGun_30kV_50microA_inc_70degree.mca"
+    ]
+
+with PdfPages("Channel_vs_Counts.pdf") as pdf:
+    for filename in file_list:
+
+        counts = []
+
+        with open(filename, "r", errors="ignore") as f:
+            for line in f:
+                line = line.strip()
+                if line.isdigit():
+                    counts.append(int(line))
+        # ---- Generate channels ----
+        channels = range(len(counts))
+        plt.figure(figsize=(8, 6))
+        plt.plot(channels, counts)
+        plt.yscale("log")
+
+        plt.xlabel("Channel Number")
+        plt.ylabel("Counts (log scale)")
+        plt.title(f"Channel vs Counts : {filename}")
+        plt.grid(True)
+
+        # ---- Save current plot as one PDF page ----
+        pdf.savefig()
+        plt.close()
+
+#3.Fitting Gasu
+
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.optimize import curve_fit
+from matplotlib.backends.backend_pdf import PdfPages
+import re
+
+file_list = [
+    "XrayGun_30kV_50microA_inc_10degree.mca",
+    "XrayGun_30kV_50microA_inc_15degree.mca",
+    "XrayGun_30kV_50microA_inc_20degree.mca",
+    "XrayGun_30kV_50microA_inc_25degree.mca",
+    "XrayGun_30kV_50microA_inc_30degree.mca",
+    "XrayGun_30kV_50microA_inc_35degree.mca",
+    "XrayGun_30kV_50microA_inc_40degree.mca",
+    "XrayGun_30kV_50microA_inc_45degree.mca",
+    "XrayGun_30kV_50microA_inc_50degree.mca",
+    "XrayGun_30kV_50microA_inc_55degree.mca",
+    "XrayGun_30kV_50microA_inc_60degree.mca",
+    "XrayGun_30kV_50microA_inc_65degree.mca",
+    "XrayGun_30kV_50microA_inc_70degree.mca"
+]
+
+#defining gaussian function
+def five_gaussian(x,
+                  A1, mu1, s1,
+                  A2, mu2, s2,
+                  A3, mu3, s3,
+                  A4, mu4, s4,
+                  A5, mu5, s5):
+
+    return (
+        A1*np.exp(-(x-mu1)**2/(2*s1**2)) +
+        A2*np.exp(-(x-mu2)**2/(2*s2**2)) +
+        A3*np.exp(-(x-mu3)**2/(2*s3**2)) +
+        A4*np.exp(-(x-mu4)**2/(2*s4**2)) +
+        A5*np.exp(-(x-mu5)**2/(2*s5**2))
+    )
+fit_min = 420
+fit_max = 950
+pdf_name = "Gaussian_Fits.pdf"
+txt_name = "Gaussian_Fit_Parameters.txt"
+with PdfPages(pdf_name) as pdf, open(txt_name, "w") as txt:
+
+    txt.write(
+        "Angle\t"
+        "mu1\ts1\tArea1\t"
+        "mu2\ts2\tArea2\t"
+        "mu3\ts3\tArea3\t"
+        "mu4\ts4\tArea4\t"
+        "mu5\ts5\tArea5\n"
+    )
+
+    for filename in file_list:
+
+        angle = re.search(r"inc_(\d+)degree", filename)
+        angle = angle.group(1) if angle else "NA"
+
+        counts = []
+        with open(filename, "r", errors="ignore") as f:
+            for line in f:
+                if line.strip().isdigit():
+                    counts.append(int(line))
+
+        counts = np.array(counts)
+        channels = np.arange(len(counts))
+
+        x = channels[fit_min:fit_max]
+        y = counts[fit_min:fit_max]
+
+        # ---- Initial guess ----
+        p0 = [
+            max(y)/3, 469, 15,
+            max(y)/3, 569, 15,
+            max(y)/3, 743, 15,
+            max(y), 804, 15,
+            max(y)/2, 886, 15
+        ]
+
+        popt, pcov = curve_fit(five_gaussian, x, y, p0=p0, maxfev= 20000)
+        y_fit = five_gaussian(x, *popt)
+        residual = (y - y_fit) / np.sqrt(np.where(y > 0, y, 1))
+        threshold = 0.02 * np.max(y_fit)
+        mask = y_fit > threshold      
+        areas = []
+        for i in range(0, 15, 3):
+            A, mu, s = popt[i:i+3]
+            areas.append(A * s * np.sqrt(2*np.pi))
+        txt.write(
+            f"{angle}\t" +
+            "\t".join(
+                f"{popt[i+1]:.2f}\t{popt[i+2]:.2f}\t{areas[i//3]:.2f}"
+                for i in range(0, 15, 3)
+            ) + "\n"
+        )
+#Plotting
+            2, 1, sharex=True,
+            gridspec_kw={"height_ratios": [3, 1]},
+            figsize=(7, 6)
+        )
+
+        ax1.plot(x, y, label="Data")
+        ax1.plot(x, y_fit, label="Gaussian Fit", lw=2)
+        ax1.set_yscale("log")
+        ax1.set_ylim(10, None)
+        ax1.set_ylabel("Counts (log)")
+        ax1.set_title(f"{filename} | Angle = {angle}°")
+        ax1.legend()
+        ax1.grid(True)
+
+        ax2.scatter(x[mask], residual[mask], s=12)
+        ax2.axhline(0, ls="--")
+        ax2.set_xlabel("Channel")
+        ax2.set_ylabel("Residual")
+        ax2.grid(True)
+
+        plt.tight_layout()
+        pdf.savefig()
+        plt.close()
+
+#4.Energy Callibration
+
+import numpy as np
+import matplotlib.pyplot as plt
+channels_ref = np.array([804.92, 886.49])   # channel (mu values)
+energy_ref   = np.array([6.399, 7.058])    # energy in keV
+m, c = np.polyfit(channels_ref, energy_ref, 1)
+print("FINAL ENERGY CALIBRATION")
+print("------------------------")
+print(f"m = {m:.15f}  keV/channel")
+print(f"c = {c:.15f}  keV")
+channels = np.arange(0, 921)
+# Energy axis
+energy = m * channels + c
+plt.plot(channels, energy, label="Energy Calibration Line")
+plt.scatter(channels_ref, energy_ref,
+            color="red", zorder=3,
+            label="Fe Kα & Fe Kβ")
+plt.xlim(0, 920)
+plt.ylim(0, max(energy_ref) + 1)
+plt.xlabel("Channel Number")
+plt.ylabel("Energy (keV)")
+plt.title("Energy Calibration Curve")
+plt.legend()
+plt.grid(True)
+plt.show()
+
+5eak energy txt and energy guassian fit
+
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.optimize import curve_fit
+from matplotlib.backends.backend_pdf import PdfPages
+import re
+file_list = [
+     "XrayGun_30kV_50microA_inc_10degree.mca",
+    "XrayGun_30kV_50microA_inc_15degree.mca",
+    "XrayGun_30kV_50microA_inc_20degree.mca",
+    "XrayGun_30kV_50microA_inc_25degree.mca",
+    "XrayGun_30kV_50microA_inc_30degree.mca",
+    "XrayGun_30kV_50microA_inc_35degree.mca",
+    "XrayGun_30kV_50microA_inc_40degree.mca",
+    "XrayGun_30kV_50microA_inc_45degree.mca",
+    "XrayGun_30kV_50microA_inc_50degree.mca",
+    "XrayGun_30kV_50microA_inc_55degree.mca",
+    "XrayGun_30kV_50microA_inc_60degree.mca",
+    "XrayGun_30kV_50microA_inc_65degree.mca",
+    "XrayGun_30kV_50microA_inc_70degree.mca"
+]
+m = 0.008006620080912     # keV/channel
+c = -0.039788635527773    # keV
+
+print("\n=== FINAL ENERGY CALIBRATION USED ===")
+print(f"m = {m:.12f} keV/channel")
+print(f"c = {c:.12f} keV")
+def five_gaussian(E,
+                  A1, mu1, s1,
+                  A2, mu2, s2,
+                  A3, mu3, s3,
+                  A4, mu4, s4,
+                  A5, mu5, s5):
+
+    return (
+        A1*np.exp(-(E-mu1)**2/(2*s1**2)) +
+        A2*np.exp(-(E-mu2)**2/(2*s2**2)) +
+        A3*np.exp(-(E-mu3)**2/(2*s3**2)) +
+        A4*np.exp(-(E-mu4)**2/(2*s4**2)) +
+        A5*np.exp(-(E-mu5)**2/(2*s5**2))
+    )
+E_min = 4
+E_max = 8
+pdf_name = "Energy_Gaussian_Fit.pdf"
+txt_name = "Energy_Gaussian_Parameter.txt"
+with PdfPages(pdf_name) as pdf, open(txt_name, "w") as txt:
+
+    # ---- TXT HEADER (ONLY mu & sigma) ----
+    txt.write(
+        "Angle\t"
+        "Mu1\tσ1\t"
+        "Mu2\tσ2\t"
+        "Mu3\tσ3\t"
+        "Mu4\tσ4\t"
+        "Mu5\tσ5\n"
+    )
+    for filename in file_list:
+
+        angle = re.search(r"inc_(\d+)degree", filename)
+        angle = angle.group(1) if angle else "NA"
+        counts = []
+        with open(filename, "r", errors="ignore") as f:
+            for line in f:
+                if line.strip().isdigit():
+                    counts.append(int(line))
+        counts = np.array(counts)
+        channels = np.arange(len(counts))
+        energy = m * channels + c
+        mask = (energy >= E_min) & (energy <= E_max)
+        E = energy[mask]
+        y = counts[mask]
+        p0 = [
+            max(y)/3,     4.013, 0.07,
+            max(y)/3, 4.508, 0.07,
+            max(y)/3,   5.895, 0.08,
+            max(y),   6.399, 0.08,
+            max(y)/2,   7.058, 0.08
+        ]
+        popt, pcov = curve_fit(
+            five_gaussian, E, y,
+            p0=p0,
+            maxfev=20000
+        )
+        y_fit = five_gaussian(E, *popt)
+        residual = (y - y_fit) / np.sqrt(np.where(y > 0, y, 1))
+        threshold = 0.05 * np.max(y_fit)
+        mask_peak = y_fit > threshold
+        txt.write(
+            f"{angle}\t" +
+            "\t".join(
+                f"{popt[i+1]:.5f}\t{popt[i+2]:.5f}"
+                for i in range(0, 15, 3)
+            ) + "\n"
+        )
+        fig, (ax1, ax2) = plt.subplots(
+            2, 1, sharex=True,
+            gridspec_kw={"height_ratios": [3, 1]},
+            figsize=(8, 6)
+        )
+
+        ax1.plot(E, y, label="Data")
+        ax1.plot(E, y_fit, lw=2, label="E-Gaussian Fit")
+        ax1.set_yscale("log")
+        ax1.set_ylim(10, None)
+        ax1.set_ylabel("Counts (log)")
+        ax1.set_title(f"Energy Gaussian Fit | Angle = {angle}°")
+        ax1.legend()
+        ax1.grid(True)
+
+        ax2.scatter(E[mask_peak], residual[mask_peak], s=12)
+        ax2.axhline(0, ls="--")
+        ax2.set_xlabel("Energy (keV)")
+        ax2.set_ylabel("Residual")
+        ax2.grid(True)
+
+        plt.tight_layout()
+        pdf.savefig()
+        plt.close()
+
+#6.MERGING TWO FILES
+
+import pandas as pd
+file1 = pd.read_csv("filename.mca", sep = "\t")
+file2 = pd.read_csv("filename.mca", sep = "\t")
+merged_df = pd.merge(file1, file2, on = "Angle", how = "inner")
+merged_df.to_csv("newfile.csv", index = False)
+print(merged_df.head())
+
+#7.ANGLE VS INTENSITY PLOT CODE
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+file = "Merged_datas.csv"
+df = pd.read_csv(file)
+df.columns = df.columns.str.strip()
+df = df.sort_values("Angle")
+x = df["Angle"].values
+xerr = 0.1  # degrees
+areas = ["Area1"]
+for area in areas:
+    y = df[area].values
+    yerr = np.sqrt(y)   # Poisson error
+    plt.figure(figsize=(6, 4))
+    plt.plot(x, y, "-", lw=1.5, alpha=0.8)
+    plt.errorbar(
+        x, y,
+        xerr=xerr,
+        yerr=yerr,
+        fmt="o",
+        capsize=3,
+        elinewidth=1,
+        markersize=5
+    )
+
+    plt.xlabel("Angle (deg)")
+    plt.ylabel("Intensity(counts)")
+    plt.title("Angle vs Intensity")
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig("Angle_vs_Intensity.png", dpi=300)
+    plt.close()
+
+#8.Plotting Energy vs Line flux for all angles
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+file = "Merged_datas.csv"
+df = pd.read_csv(file)
+df.columns = df.columns.str.strip()
+m = 0.008006620081   # keV/channel
+channel_error = 0.5
+xerr = m * channel_error   # Energy error (keV)
+markers = ["o", "s", "^", "D", "v", ">", "<", "p", "h"]
+colors = plt.cm.tab10.colors
+plt.figure(figsize=(7, 5))
+for i, (_, row) in enumerate(df.iterrows()):
+
+    angle = row["Angle"]
+
+    energy = np.array([
+        row["Mu1"],
+        row["Mu2"],
+        row["Mu3"],
+        row["Mu4"]
+    ])
+
+    area = np.array([
+        row["Area1"],
+        row["Area2"],
+        row["Area3"],
+        row["Area4"]
+    ])
+
+    yerr = np.sqrt(area)   # Poisson error
+
+    plt.errorbar(
+        energy,
+        area,
+        xerr=xerr,
+        yerr=yerr,
+        fmt=markers[i % len(markers)],
+        color=colors[i % len(colors)],
+        capsize=3,
+        elinewidth=1,
+        markersize=5,
+        linestyle="none",
+        label=f"{angle}°"
+    )
+plt.xlabel("Energy (keV)")
+plt.ylabel("Intensity (counts)")
+plt.title("Intensity vs Energy")
+plt.legend(title="Angle", fontsize=8)
+plt.grid(True)
+
+plt.tight_layout()
+plt.savefig("Intensity_vs_Energy.png", dpi=300)
+plt.close()
+print("✅ Saved: Area_vs_Energy_All_Angles.png")
+
+9,NEW ONE
+
+import numpy as np
+import matplotlib.pyplot as plt
+import re
+
+# ===============================
+# FILE LIST
+# ===============================
+file_list = [
+    "65_micron_Gaussian_Fit_Parameters.txt",
+    "115_micron_Gaussian_Fit_Parameters.txt",
+    "225_micron_Gaussian_Fit_Parameters.txt",
+    "400_micron_Gaussian_Fit_Parameters.txt"
+]
+
+sizes = []
+area1 = []
+area2 = []
+area3 = []
+area4 = []
+
+# ===============================
+# READ DATA
+# ===============================
+for file in file_list:
+
+    # Extract particle size from filename
+    match = re.search(r"(\d+)_micron", file)
+    if match:
+        sizes.append(float(match.group(1)))
+
+    with open(file, "r") as f:
+        lines = f.readlines()
+
+    # Find the line starting with NA (actual data line)
+    for line in lines:
+        if line.startswith("NA"):
+            parts = line.split()
+
+            # Based on your file structure:
+            # NA mu1 s1 Area1 mu2 s2 Area2 mu3 s3 Area3 mu4 s4 Area4 mu5 s5 Area5
+
+            area1.append(float(parts[3]))
+            area2.append(float(parts[6]))
+            area3.append(float(parts[9]))
+            area4.append(float(parts[12]))
+            break
+
+# Convert to numpy arrays
+sizes = np.array(sizes)
+area1 = np.array(area1)
+area2 = np.array(area2)
+area3 = np.array(area3)
+area4 = np.array(area4)
+
+# Sort by particle size
+idx = np.argsort(sizes)
+sizes = sizes[idx]
+area1 = area1[idx]
+area2 = area2[idx]
+area3 = area3[idx]
+area4 = area4[idx]
+
+# ===============================
+# PLOT
+# ===============================
+plt.figure(figsize=(7,5))
+
+plt.errorbar(sizes, area1, yerr=np.sqrt(area1),
+             fmt='o', capsize=4, label="Area1")
+
+plt.errorbar(sizes, area2, yerr=np.sqrt(area2),
+             fmt='s', capsize=4, label="Area2")
+
+plt.errorbar(sizes, area3, yerr=np.sqrt(area3),
+             fmt='^', capsize=4, label="Area3")
+
+plt.errorbar(sizes, area4, yerr=np.sqrt(area4),
+             fmt='D', capsize=4, label="Area4")
+
+plt.xlabel("Particle Size (micron)")
+plt.ylabel("Area (counts)")
+plt.title("Particle Size vs Area")
+plt.legend()
+plt.grid(True)
+
+plt.tight_layout()
+plt.savefig("ParticleSize_vs_Area.png", dpi=300)
+plt.show()
+
+
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+import re
+
+# ===============================
+# FILE LIST
+# ===============================
+file_list = [
+    "65_micron_Gaussian_Fit_Parameters.txt",
+    "115_micron_Gaussian_Fit_Parameters.txt",
+    "225_micron_Gaussian_Fit_Parameters.txt",
+    "400_micron_Gaussian_Fit_Parameters.txt"
+]
+
+sizes = []
+area1 = []
+area2 = []
+area3 = []
+area4 = []
+
+# ===============================
+# READ DATA
+# ===============================
+for file in file_list:
+
+    match = re.search(r"(\d+)_micron", file)
+    if match:
+        sizes.append(float(match.group(1)))
+
+    with open(file, "r") as f:
+        lines = f.readlines()
+
+    for line in lines:
+        if line.startswith("NA"):
+            parts = line.split()
+
+            area1.append(float(parts[3]))
+            area2.append(float(parts[6]))
+            area3.append(float(parts[9]))
+            area4.append(float(parts[12]))
+            break
+
+# Convert to numpy arrays
+sizes = np.array(sizes)
+area1 = np.array(area1)
+area2 = np.array(area2)
+area3 = np.array(area3)
+area4 = np.array(area4)
+
+# Sort by size
+idx = np.argsort(sizes)
+sizes = sizes[idx]
+area1 = area1[idx]
+area2 = area2[idx]
+area3 = area3[idx]
+area4 = area4[idx]
+
+# ===============================
+# PLOT
+# ===============================
+plt.figure(figsize=(7,5))
+
+# Area1
+plt.errorbar(sizes, area1, yerr=np.sqrt(area1),
+             fmt='o-', capsize=4, label="Area1")
+
+# Area2
+plt.errorbar(sizes, area2, yerr=np.sqrt(area2),
+             fmt='s-', capsize=4, label="Area2")
+
+# Area3
+plt.errorbar(sizes, area3, yerr=np.sqrt(area3),
+             fmt='^-', capsize=4, label="Area3")
+
+# Area4
+plt.errorbar(sizes, area4, yerr=np.sqrt(area4),
+             fmt='D-', capsize=4, label="Area4")
+
+plt.xlabel("Particle Size (micron)")
+plt.ylabel("Area (counts)")
+plt.title("Particle Size vs Area")
+plt.legend()
+plt.grid(True)
+
+plt.tight_layout()
+plt.savefig("ParticleSize_vs_Area_connected.png", dpi=300)
+plt.show()
+
+10, ANORTHOSITE ODA PARTICLE SIZE VS INTENSITY GRAPH CODE 
+import numpy as np
+import matplotlib.pyplot as plt
+
+# ===============================
+# FILE NAMES
+# ===============================
+fine_file = "fine_powder.txt"
+file_115 = "115Gaussian_Fit_Parameters.txt"
+file_225 = "225Gaussian_Fit_Parameters.txt"
+file_400 = "400Gaussian_Fit_Parameters.txt"
+
+# ===============================
+# FUNCTION TO READ DATA ROWS
+# ===============================
+def read_all_rows(file):
+    values = []
+
+    with open(file, "r") as f:
+        lines = f.readlines()
+
+    for line in lines:
+        line = line.strip()
+
+        if not line or line.startswith("Angle"):
+            continue
+
+        parts = line.split()
+
+        if len(parts) >= 16:
+            values.append([
+                float(parts[3]),   # Ca Kα
+                float(parts[6]),   # Ca Kβ
+                float(parts[9]),   # Cr Kα
+                float(parts[12]),  # Fe Kα
+                float(parts[15])   # Fe Kβ
+            ])
+
+    return np.array(values)
+
+# ===============================
+# READ ALL DATA
+# ===============================
+fine_data = read_all_rows(fine_file)
+data_115 = read_all_rows(file_115)
+data_225 = read_all_rows(file_225)
+data_400 = read_all_rows(file_400)
+
+# Fine (1 row)
+fine_mean = fine_data[0]
+fine_error = np.sqrt(fine_mean)
+
+# 115
+mean_115 = np.mean(data_115, axis=0)
+std_115 = np.std(data_115, axis=0)
+
+# 225
+mean_225 = np.mean(data_225, axis=0)
+std_225 = np.std(data_225, axis=0)
+
+# 400
+mean_400 = np.mean(data_400, axis=0)
+std_400 = np.std(data_400, axis=0)
+
+# ===============================
+# COMBINE
+# ===============================
+sizes = np.array([0, 115, 225, 400])
+
+means = np.vstack([fine_mean, mean_115, mean_225, mean_400])
+errors = np.vstack([fine_error, std_115, std_225, std_400])
+
+elements = ["Ca Kα", "Ca Kβ", "Cr Kα", "Fe Kα", "Fe Kβ"]
+
+# ===============================
+# PLOT
+# ===============================
+plt.figure(figsize=(8,6))
+
+markers = ['o', 's', '^', 'D', 'v']
+
+for i, element in enumerate(elements):
+
+    plt.errorbar(
+        sizes,
+        means[:, i],
+        yerr=errors[:, i],
+        fmt=markers[i] + '-',
+        capsize=4,
+        label=element
+    )
+
+plt.xlabel("Particle Size (micron)")
+plt.ylabel("Intensity (counts)")
+plt.title("Particle Size vs Elemental Intensity")
+plt.legend()
+plt.grid(True)
+
+plt.tight_layout()
+plt.savefig("ParticleSize_vs_AllElements.png", dpi=300)
+plt.show()
+
+
+##ratio la error bars add panna 
+
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Load data
+data = pd.read_csv("Merged_datas.csv")
+
+angle = data["Angle"]
+A1 = data["Area1"]
+A2 = data["Area2"]
+
+# Ratio
+R = A2 / A1
+
+# Y-error (Poisson propagation)
+sigma_R = R * np.sqrt((1/A2) + (1/A1))
+
+# X-error (least count / 2)
+sigma_angle = 0.05   # degrees
+
+# Plot
+plt.figure()
+
+plt.errorbar(angle, R,
+             xerr=sigma_angle,
+             yerr=sigma_R,
+             fmt='o-',
+             capsize=4,
+             ecolor='black')
+
+plt.xlabel("Angle (deg)")
+plt.ylabel("Area2/Area1")
+plt.title("Angle vs Magnetic Flux Ratios")
+
+plt.grid(True)
+plt.show()
+
+
+
+
+
+
+class fitting datas
+
+Codes for CLASS Datas Fitting
+
+#To load enhancement_gt_3sigma_intervals
+
+from datetime import datetime
+start_times = []
+end_times = []
+with open("enhancement_gt3sigma.txt") as f:
+    lines = f.readlines()
+for line in lines[2:]:
+    if line.strip() == "":
+        continue
+    # split 
+    parts = line.strip().split()
+    # format:
+    # 01-Apr-2022, 02:14:00, 01-Apr-2022, 02:44:54
+
+    s_date = parts[0].strip()
+    s_time = parts[1].strip()
+    e_date = parts[2].strip()
+    e_time = parts[3].strip()
+
+    # convert to datetime
+    start = datetime.strptime(s_date + " " + s_time, "%d-%b-%Y %H:%M:%S")
+    end   = datetime.strptime(e_date + " " + e_time, "%d-%b-%Y %H:%M:%S")
+
+    start_times.append(start)
+    end_times.append(end)
+
+To add timestamps
+
+from datetime import datetime
+import numpy as np
+time_array = []
+with open("timereducedarray_fixed.txt") as f:
+    for line in f:
+        t = datetime.strptime(line.strip(), "%d-%b-%Y %H:%M:%S")
+        time_array.append(t)
+time_array = np.array(time_array)
+print(time_array[:3])
+print(len(time_array))
+
+#To create event_indices and load spectrograms
+
+event_indices = []
+for s, e in zip(start_times, end_times):
+    idx = np.where((time_array >= s) & (time_array <= e))[0]
+    if len(idx) > 0:
+        event_indices.append(idx)
+print(len(event_indices))
+print(event_indices[0][:5])
+spectrogram = np.load("stacked_spectrogram.npy")
+print(spectrogram.shape)
+#convert 3D array to 1D array
+
+idx = event_indices[0]
+event_data = spectrogram[idx]
+summed = np.sum(event_data, axis=0)
+spectrum = np.sum(summed, axis=1)
+print(spectrum.shape)
+
+#Plotting the single event spectrum
+
+import matplotlib.pyplot as plt
+channels = np.arange(2048)
+plt.plot(channels, spectrum)
+plt.xlabel("Channel")
+plt.ylabel("Counts")
+plt.title("Raw Spectrum (CLASS data)")
+plt.show()
+
